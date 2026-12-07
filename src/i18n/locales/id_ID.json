@@ -227,7 +227,7 @@
       "nodeList": "Daftar Node",
       "price": "Harga",
       "priceTips": "0 tidak ditampilkan, -1 berarti gratis",
-      "searchByName": "Cari server",
+      "searchByName": "Cari nama, IP, atau grup",
       "serviceName": "Nama Layanan",
       "serviceName_placeholder": "Nama layanan, biarkan kosong untuk menggunakan nama default (komari-agent)",
       "setToLongTerm": "Atur ke Jangka Panjang",
@@ -442,6 +442,8 @@
   "dashboard": {
     "avgCpu": "CPU rata-rata",
     "daysLeft": "Sisa {{days}} hari",
+    "expiredDaysAgo": "Kedaluwarsa {{days}} hari lalu",
+    "expiresToday": "Berakhir hari ini",
     "dbUsage": "Penggunaan basis data",
     "downloadRate": "Kecepatan unduh",
     "downloadTotal": "Unduh kumulatif",
