@@ -1,5 +1,7 @@
 import React from "react";
 import { syncAuthIdentity } from "@/lib/authSession";
+import { ApiError, api } from "@/lib/http";
+import { syncStepUpExpiry } from "@/components/auth/stepUpStore";
 
 // 账户数据类型
 type Account = {
@@ -9,6 +11,8 @@ type Account = {
   username: string;
   uuid: string;
   "2fa_enabled": boolean;
+  "2fa_enabled_at"?: string;
+  step_up_expires_at?: string;
 };
 
 // Context
@@ -42,12 +46,13 @@ export const AccountProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setLoading(true);
         setError(null);
         try {
-        const response = await fetch("/api/me", { cache: "no-store" });
-        if (!response.ok) {
-            throw new Error("Failed to fetch account data");
-        }
-        const data: Account = await response.json();
+        const data = await api
+            .get<Account>("/api/me")
+            .catch((e) => { throw e instanceof ApiError ? new Error("Failed to fetch account data") : e; });
         if (!mountedRef.current) return;
+        syncStepUpExpiry(data?.step_up_expires_at ?? null);
+        // 身份变化（登录/退出登录/切换账号）需要重建 RPC 连接并刷新身份相关数据。
+        syncAuthIdentity({ loggedIn: data.logged_in, uuid: data.uuid ?? "" });
         setAccount(data);
         // 身份变化（登录/退出登录/切换账号）需要重建 RPC 连接并刷新身份相关数据。
         syncAuthIdentity({ loggedIn: data.logged_in, uuid: data.uuid ?? "" });
