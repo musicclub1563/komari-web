@@ -7,6 +7,8 @@ export type ScopeCatalogItem = {
 
 export type ApiKeyStatus = "active" | "disabled" | "expired";
 
+export type ApiKeySource = "api_key" | "mcp_oauth";
+
 export type ApiKeyItem = {
   id: string;
   user_uuid: string;
@@ -15,6 +17,8 @@ export type ApiKeyItem = {
   key_prefix: string;
   key_last4: string;
   masked_key: string;
+  source?: ApiKeySource;
+  oauth_client_id?: string;
   scopes: string[];
   allowed_ips: string[];
   data_masking: boolean;
@@ -33,36 +37,6 @@ export type ApiKeysListResponse = {
   keys: ApiKeyItem[];
   scopes: ScopeCatalogItem[];
 };
-
-export type ScopePreset = {
-  id: "readonly" | "ai_readonly" | "operations" | "remote" | "full_admin";
-  scopes: string[];
-  dataMasking?: boolean;
-};
-
-export const SCOPE_PRESETS: ScopePreset[] = [
-  {
-    id: "readonly",
-    scopes: ["nodes:read", "tasks:read", "notifications:read", "system:read"],
-  },
-  {
-    id: "ai_readonly",
-    scopes: ["nodes:read", "tasks:read", "notifications:read", "system:read"],
-    dataMasking: true,
-  },
-  {
-    id: "operations",
-    scopes: ["nodes:write", "tasks:write", "notifications:write", "system:read"],
-  },
-  {
-    id: "remote",
-    scopes: ["nodes:read", "exec:run", "terminal:access"],
-  },
-  {
-    id: "full_admin",
-    scopes: ["*"],
-  },
-];
 
 export const DANGEROUS_SCOPES = new Set([
   "*",
