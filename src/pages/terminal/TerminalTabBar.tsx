@@ -1,4 +1,3 @@
-import Loading from "@/components/loading";
 import {
   Fragment,
   useCallback,
@@ -13,13 +12,13 @@ import type {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Code2,
+  Loader2,
   Plus,
   Server,
   Settings,
-  SquareTerminal,
   Terminal,
   X,
 } from "lucide-react";
@@ -34,6 +33,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { AnimatePresence, motion } from "motion/react";
@@ -47,7 +47,6 @@ import {
 import { useKmReducedMotion } from "@/components/motion/MotionProvider";
 import TabButton from "./TabButton";
 import TabMenu from "./TabMenu";
-import { preloadFileEditorDialog } from "./preloadWorkbench";
 import type { TerminalShellInfo } from "./shellIntegration";
 import type { SplitZone } from "./splitTree";
 import {
@@ -65,10 +64,13 @@ import {
 } from "./terminalTypes";
 
 export interface TerminalTabBarProps {
+  windowId?: string;
   paneId: string;
   position?: "top" | "right";
+  variant?: "default" | "titlebar";
   singleServerMode?: boolean;
   isFocusedPane?: boolean;
+  isWindowFocused?: boolean;
   hasMultiplePanes?: boolean;
   hasBackground?: boolean;
   isDraggingTab?: boolean;
@@ -86,6 +88,7 @@ export interface TerminalTabBarProps {
   onWorkbenchMenuOpenChange?: (open: boolean) => void;
   onActivate: (id: string) => void;
   onCreateSingleServerTab?: () => void;
+  onQuickNewTab?: () => void;
   onOpenTerminalClient?: (client: TerminalClient) => void;
   onOpenWorkbenchClient?: (client: TerminalClient) => void;
   onStartRename: (id: string) => void;
@@ -110,10 +113,12 @@ export interface TerminalTabBarProps {
 }
 
 interface SortableTabItemProps {
+  windowId?: string;
   paneId: string;
   orientation: "horizontal" | "vertical";
   reducedMotion: boolean;
   isFocusedPane: boolean;
+  isWindowFocused: boolean;
   hasBackground: boolean;
   freezeSortTransform: boolean;
   tab: TerminalTab;
@@ -153,10 +158,12 @@ interface SortableTabItemProps {
 const VERTICAL_TAB_HEIGHT = 28;
 
 const SortableTabItem = ({
+  windowId,
   paneId,
   orientation,
   reducedMotion,
   isFocusedPane,
+  isWindowFocused,
   hasBackground,
   freezeSortTransform,
   tab,
@@ -204,6 +211,7 @@ const SortableTabItem = ({
     disabled: editingTabId === tab.id,
     data: {
       type: "terminal-tab",
+      windowId,
       paneId,
       tabId: tab.id,
     },
@@ -228,6 +236,7 @@ const SortableTabItem = ({
     <motion.div
       ref={setNodeRef}
       style={style}
+      data-window-id={windowId}
       data-pane-id={paneId}
       data-tab-id={tab.id}
       initial={isVertical ? { height: 0, opacity: 0 } : { width: 0, opacity: 0 }}
@@ -311,7 +320,7 @@ const SortableTabItem = ({
         hasBackground={hasBackground}
         orientation={orientation}
         showShortcutHint={!isVertical}
-        showGuideTarget={!isVertical && isActive && isFocusedPane}
+        showGuideTarget={!isVertical && isActive && isFocusedPane && isWindowFocused}
         editing={editingTabId === tab.id}
         draft={renameDraft}
         onActivate={() => onActivate(tab.id)}
@@ -326,10 +335,13 @@ const SortableTabItem = ({
 };
 
 const TerminalTabBar = ({
+  windowId,
   paneId,
   position = "top",
+  variant = "default",
   singleServerMode = false,
   isFocusedPane = true,
+  isWindowFocused = true,
   hasMultiplePanes = false,
   hasBackground = false,
   isDraggingTab = false,
@@ -343,16 +355,14 @@ const TerminalTabBar = ({
   renameDraft,
   serverMenuOpen = false,
   onServerMenuOpenChange,
-  workbenchMenuOpen = false,
-  onWorkbenchMenuOpenChange,
   resourceMonitorServers = [],
   tabLatencies,
   tabShellInfo = {},
   onToggleResourceWindow,
   onActivate,
   onCreateSingleServerTab,
+  onQuickNewTab,
   onOpenTerminalClient,
-  onOpenWorkbenchClient,
   onStartRename,
   onDraftChange,
   onCommitRename,
@@ -370,6 +380,7 @@ const TerminalTabBar = ({
   onHidePanel,
 }: TerminalTabBarProps) => {
   const isVertical = position === "right";
+  const isTitlebarVariant = !isVertical && variant === "titlebar";
   const { t } = useTranslation();
   const [contextMenuTabId, setContextMenuTabId] = useState<string | null>(null);
   const [contextMenuPosition, setContextMenuPosition] =
@@ -416,8 +427,9 @@ const TerminalTabBar = ({
     return () => observer.disconnect();
   }, []);
 
-  const reservedActionsWidth =
-    ACTIONS_RESERVED_WIDTH + (onOpenSettings ? 32 : 0);
+  const reservedActionsWidth = isTitlebarVariant
+    ? 60
+    : ACTIONS_RESERVED_WIDTH + (onOpenSettings ? 32 : 0);
   const totalAvailableForTabs = Math.max(
     0,
     containerWidth - reservedActionsWidth - 20,
@@ -544,18 +556,21 @@ const TerminalTabBar = ({
       ? hasBackground
         ? "border-b border-white/[0.08] bg-sky-500/20 ring-1 ring-inset ring-sky-500/70 backdrop-blur-[12px]"
         : "bg-[#1a2634] ring-1 ring-inset ring-sky-500/70"
-      : hasBackground
-        ? hasMultiplePanes && !isFocusedPane
-          ? "border-b border-white/[0.06] bg-[#080808]/55 backdrop-blur-[12px]"
-          : "border-b border-white/[0.08] bg-[#121212]/35 backdrop-blur-[12px]"
-        : hasMultiplePanes && !isFocusedPane
-          ? "bg-[#181818]"
-          : "bg-[#1e1e1e]";
+      : isTitlebarVariant
+        ? "bg-transparent"
+        : hasBackground
+          ? hasMultiplePanes && !isFocusedPane
+            ? "border-b border-white/[0.06] bg-[#080808]/55 backdrop-blur-[12px]"
+            : "border-b border-white/[0.08] bg-[#121212]/35 backdrop-blur-[12px]"
+          : hasMultiplePanes && !isFocusedPane
+            ? "bg-[#181818]"
+            : "bg-[#1e1e1e]";
 
   if (isVertical) {
     return (
       <div
         ref={tabBarRef}
+        data-window-id={windowId}
         data-pane-tabbar={paneId}
         data-pane-tabbar-orientation="vertical"
         onPointerDownCapture={handlePointerDownCapture}
@@ -626,10 +641,12 @@ const TerminalTabBar = ({
                 return (
                   <SortableTabItem
                     key={tab.id}
+                    windowId={windowId}
                     paneId={paneId}
                     orientation="vertical"
                     reducedMotion={reducedMotion}
                     isFocusedPane={isFocusedPane}
+                    isWindowFocused={isWindowFocused}
                     hasBackground={hasBackground}
                     freezeSortTransform={freezeSortTransform}
                     tab={tab}
@@ -678,10 +695,16 @@ const TerminalTabBar = ({
   return (
     <div
       ref={tabBarRef}
+      data-window-id={windowId}
       data-pane-tabbar={paneId}
       data-pane-tabbar-orientation="horizontal"
+      data-tabbar-variant={isTitlebarVariant ? "titlebar" : "default"}
       onPointerDownCapture={handlePointerDownCapture}
-      className={`km-terminal-tab-bar relative flex h-10 min-w-0 flex-[0_0_40px] select-none items-end px-2 transition-colors ${tabBarSurfaceClass}`}
+      className={`km-terminal-tab-bar relative flex min-w-0 select-none items-end transition-colors ${
+        isTitlebarVariant
+          ? "h-full w-full flex-1"
+          : "h-10 flex-[0_0_40px] px-2"
+      } ${tabBarSurfaceClass}`}
       role="tablist"
       aria-label={t("terminal.tabs.title")}
     >
@@ -720,7 +743,9 @@ const TerminalTabBar = ({
           ref={tabsScrollRef}
           onScroll={updateScrollState}
           onWheel={handleTabsWheel}
-          className="km-terminal-tabs-scroll flex h-9 min-w-0 flex-initial flex-row items-end overflow-x-auto overflow-y-hidden px-2.5 ![scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          className={`km-terminal-tabs-scroll flex h-9 min-w-0 flex-initial flex-row items-end overflow-x-auto overflow-y-hidden ![scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+            isTitlebarVariant ? "px-0.5" : "px-2.5"
+          }`}
         >
           {/*
             标签增删用默认同步模式：退出的标签仍占位并把宽度收到 0，
@@ -743,10 +768,12 @@ const TerminalTabBar = ({
                     />
                   )}
                   <SortableTabItem
+                    windowId={windowId}
                     paneId={paneId}
                     orientation="horizontal"
                     reducedMotion={reducedMotion}
                     isFocusedPane={isFocusedPane}
+                    isWindowFocused={isWindowFocused}
                     hasBackground={hasBackground}
                     freezeSortTransform={freezeSortTransform}
                     tab={tab}
@@ -811,7 +838,10 @@ const TerminalTabBar = ({
         )}
       </AnimatePresence>
 
-      <div className="km-terminal-tab-actions mb-1 ml-1 flex h-7 shrink-0 items-center gap-1">
+      <div
+        data-no-window-drag="true"
+        className="km-terminal-tab-actions mb-1 ml-1 flex h-7 shrink-0 items-center gap-1"
+      >
         {showActionLeadingSeparator && (
           <div className={TAB_SEPARATOR_CLASS_NAME} aria-hidden="true" />
         )}
@@ -828,8 +858,32 @@ const TerminalTabBar = ({
             <Plus size={16} />
           </motion.button>
         ) : (
-          <>
-            {onOpenTerminalClient && (
+          onOpenTerminalClient && (
+            <div
+              data-wt-new-tab-group="true"
+              className="inline-flex h-7 shrink-0 items-center rounded-[6px] bg-transparent transition-colors hover:bg-white/[0.06]"
+            >
+              <motion.button
+                type="button"
+                whileTap={CONTROL_MOTION.tap}
+                transition={CONTROL_MOTION.transition}
+                onClick={() => {
+                  if (onQuickNewTab) {
+                    onQuickNewTab();
+                  } else {
+                    onServerMenuOpenChange?.(!serverMenuOpen);
+                  }
+                }}
+                className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-l-[6px] border-0 bg-transparent text-neutral-300 transition-colors hover:bg-white/[0.1] hover:text-white"
+                title={t("terminal.tabs.new_tab", "New tab")}
+                aria-label={t("terminal.tabs.new_tab", "New tab")}
+              >
+                <Plus size={15} />
+              </motion.button>
+              <span
+                className="h-3.5 w-px shrink-0 bg-white/[0.14]"
+                aria-hidden="true"
+              />
               <DropdownMenu
                 open={serverMenuOpen}
                 onOpenChange={onServerMenuOpenChange}
@@ -839,11 +893,11 @@ const TerminalTabBar = ({
                     type="button"
                     whileTap={CONTROL_MOTION.tap}
                     transition={CONTROL_MOTION.transition}
-                    className={TAB_ACTION_CLASS_NAME}
+                    className="inline-flex h-7 w-6 cursor-pointer items-center justify-center rounded-r-[6px] border-0 bg-transparent text-neutral-300 transition-colors hover:bg-white/[0.1] hover:text-white"
                     title={t("terminal.tabs.open_terminal", "Open terminal")}
                     aria-label={t("terminal.tabs.open_terminal", "Open terminal")}
                   >
-                    <SquareTerminal size={16} />
+                    <ChevronDown size={13} />
                   </motion.button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -852,8 +906,9 @@ const TerminalTabBar = ({
                   className="min-w-[260px] !border-neutral-800 !bg-[#161616] !text-neutral-200 backdrop-blur-md"
                 >
                   {clientsLoading ? (
-                    <DropdownMenuItem disabled>
-                      <Loading compact />
+                    <DropdownMenuItem disabled className="flex items-center gap-2 text-xs text-neutral-400">
+                      <Loader2 size={13} className="animate-spin text-[#55a7e0]" />
+                      <span>{t("loading", "Loading...")}</span>
                     </DropdownMenuItem>
                   ) : clients.length === 0 ? (
                     <DropdownMenuItem disabled>
@@ -890,71 +945,30 @@ const TerminalTabBar = ({
                       );
                     })
                   )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            )}
-
-            {onOpenWorkbenchClient && (
-              <DropdownMenu
-                open={workbenchMenuOpen}
-                onOpenChange={onWorkbenchMenuOpenChange}
-              >
-                <DropdownMenuTrigger asChild>
-                  <motion.button
-                    type="button"
-                    whileTap={CONTROL_MOTION.tap}
-                    transition={CONTROL_MOTION.transition}
-                    onPointerEnter={() => void preloadFileEditorDialog()}
-                    onFocus={() => void preloadFileEditorDialog()}
-                    className={TAB_ACTION_CLASS_NAME}
-                    title={t("terminal.tabs.open_workbench", "Open workbench")}
-                    aria-label={t("terminal.tabs.open_workbench", "Open workbench")}
-                  >
-                    <Code2 size={16} />
-                  </motion.button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="start"
-                  themeAppearance="dark"
-                  className="min-w-[260px] !border-neutral-800 !bg-[#161616] !text-neutral-200 backdrop-blur-md"
-                >
-                  {clientsLoading ? (
-                    <DropdownMenuItem disabled>
-                      <Loading compact />
-                    </DropdownMenuItem>
-                  ) : clients.length === 0 ? (
-                    <DropdownMenuItem disabled>
-                      <Server size={14} />
-                      <span>{t("terminal.tabs.no_servers")}</span>
-                    </DropdownMenuItem>
-                  ) : (
-                    orderedClients.map((client) => (
+                  {isTitlebarVariant && onOpenSettings && (
+                    <>
+                      <DropdownMenuSeparator className="!bg-white/[0.08]" />
                       <DropdownMenuItem
-                        key={client.uuid}
-                        onSelect={() => onOpenWorkbenchClient(client)}
-                        className="flex min-w-0 items-center gap-2"
+                        onSelect={onOpenSettings}
+                        className="flex items-center gap-2"
                       >
-                        <img
-                          src={getOSImage(client.os)}
-                          alt=""
-                          draggable={false}
-                          className="h-3.5 w-3.5 shrink-0 object-contain"
-                        />
-                        <span className="min-w-0 truncate">
-                          {client.name || client.uuid}
-                        </span>
+                        <Settings size={14} className="text-neutral-400" />
+                        <span>{t("terminal.settings.title", "终端设置")}</span>
                       </DropdownMenuItem>
-                    ))
+                    </>
                   )}
                 </DropdownMenuContent>
               </DropdownMenu>
-            )}
-          </>
+            </div>
+          )
         )}
       </div>
 
-      {onOpenSettings && (
-        <div className="km-terminal-settings-action ml-auto mb-1 flex h-7 shrink-0 items-center pl-1">
+      {!isTitlebarVariant && onOpenSettings && (
+        <div
+          data-no-window-drag="true"
+          className="km-terminal-settings-action ml-auto mb-1 flex h-7 shrink-0 items-center pl-1"
+        >
           <motion.button
             type="button"
             whileTap={CONTROL_MOTION.tap}

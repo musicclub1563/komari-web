@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, Ellipsis, Folder, Pencil, Search } from "lucide-react";
+import { ChevronRight, Ellipsis, Folder, Loader2, Pencil, Search } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
-import Loading from "@/components/loading";
 import { MOTION_DURATION, MOTION_EASE, MOTION_SPRING } from "@/lib/motion";
 import { FileTypeIcon } from "./fileIcons";
 import { buildBreadcrumbSegments, type BreadcrumbSegment } from "./fileBrowserUtils";
@@ -29,6 +28,21 @@ interface PathBreadcrumbsProps {
   onEditingChange?: (editing: boolean) => void;
   /** 编辑器模式右侧附带的上下文信息（如当前符号路径） */
   trailing?: React.ReactNode;
+  /** 仅 browser 模式：允许拖拽文件到面包屑目录段 */
+  dropHoverPath?: string | null;
+  onSegmentDragOver?: (
+    event: React.DragEvent<HTMLButtonElement>,
+    dirPath: string,
+    label: string,
+  ) => void;
+  onSegmentDragLeave?: (
+    event: React.DragEvent<HTMLButtonElement>,
+    dirPath: string,
+  ) => void;
+  onSegmentDrop?: (
+    event: React.DragEvent<HTMLButtonElement>,
+    dirPath: string,
+  ) => void;
   className?: string;
 }
 
@@ -49,6 +63,10 @@ export function PathBreadcrumbs({
   editing: controlledEditing,
   onEditingChange,
   trailing,
+  dropHoverPath = null,
+  onSegmentDragOver,
+  onSegmentDragLeave,
+  onSegmentDrop,
   className = "",
 }: PathBreadcrumbsProps) {
   const { t } = useTranslation();
@@ -262,14 +280,34 @@ export function PathBreadcrumbs({
 
   const renderSegmentButton = (segment: BreadcrumbSegment, isLast: boolean) => {
     const isFileTail = mode === "editor" && isLast;
+    const isDropHover = mode === "browser" && dropHoverPath === segment.path;
+    const acceptDrop = mode === "browser" && Boolean(onSegmentDrop);
     return (
       <button
         key={segment.path}
         type="button"
+        data-breadcrumb-path={mode === "browser" ? segment.path : undefined}
         onClick={(event) => handleSegmentClick(event, segment, isLast)}
+        onDragOver={
+          acceptDrop
+            ? (event) => onSegmentDragOver?.(event, segment.path, segment.label)
+            : undefined
+        }
+        onDragLeave={
+          acceptDrop
+            ? (event) => onSegmentDragLeave?.(event, segment.path)
+            : undefined
+        }
+        onDrop={
+          acceptDrop ? (event) => onSegmentDrop?.(event, segment.path) : undefined
+        }
         title={segment.path}
-        className={`inline-flex h-5 max-w-[160px] shrink-0 items-center gap-1 rounded-[3px] border-0 bg-transparent px-1 text-[11px] transition-colors hover:bg-white/[0.09] hover:text-white ${
-          isLast ? "font-medium text-[#e6e6e6]" : "text-[#a6a6a6]"
+        className={`inline-flex h-5 max-w-[160px] shrink-0 items-center gap-1 rounded-[3px] border-0 px-1 text-[11px] transition-colors ${
+          isDropHover
+            ? "bg-[#55a7e0]/25 font-medium text-white ring-1 ring-inset ring-[#55a7e0]/85"
+            : isLast
+              ? "bg-transparent font-medium text-[#e6e6e6] hover:bg-white/[0.09] hover:text-white"
+              : "bg-transparent text-[#a6a6a6] hover:bg-white/[0.09] hover:text-white"
         }`}
       >
         {isFileTail && <FileTypeIcon name={segment.label} size={13} />}
@@ -420,8 +458,9 @@ export function PathBreadcrumbs({
                     </div>
                     <div className="min-h-0 flex-1 overflow-y-auto p-1">
                       {siblingLoading ? (
-                        <div className="flex items-center justify-center py-4">
-                          <Loading compact />
+                        <div className="flex items-center justify-center gap-1.5 py-4 text-xs text-neutral-400">
+                          <Loader2 size={13} className="animate-spin text-[#55a7e0]" />
+                          <span>{t("loading", "Loading...")}</span>
                         </div>
                       ) : filteredSiblings.length === 0 ? (
                         <div className="px-2 py-3 text-center text-xs text-neutral-500">

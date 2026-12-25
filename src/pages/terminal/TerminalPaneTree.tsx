@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Code2, Plus, SquareTerminal } from "lucide-react";
+import { Code2, Loader2, Plus, SquareTerminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import Loading from "@/components/loading";
 import { MOTION_SPRING } from "@/lib/motion";
 import TerminalTabBar from "./TerminalTabBar";
 import { preloadFileEditorDialog } from "./preloadWorkbench";
@@ -20,18 +19,22 @@ import type {
 import type { CloseMode, TerminalClient, TerminalTab } from "./terminalTypes";
 
 export interface DragHoverTarget {
+  windowId?: string;
   paneId: string;
   zone: DropZone;
   insertBeforeTabId?: string | null;
 }
 
 export interface TerminalPaneTreeProps {
+  windowId?: string;
+  isWindowFocused?: boolean;
   node: TerminalPaneNode;
   activePaneId: string;
   topRightPaneId: string;
   hasMultiplePanes: boolean;
   hasBackground?: boolean;
   tabBarPosition?: "top" | "right";
+  titlebarTabBarHost?: HTMLElement | null;
   singleServerMode?: boolean;
   tabsById: Map<string, TerminalTab>;
   clients: TerminalClient[];
@@ -64,6 +67,7 @@ export interface TerminalPaneTreeProps {
   onServerMenuOpenChange?: (paneId: string, open: boolean) => void;
   onWorkbenchMenuOpenChange?: (paneId: string, open: boolean) => void;
   onCreateSingleServerTab?: (paneId: string) => void;
+  onQuickNewTab?: (paneId: string) => void;
   onOpenTerminalClient?: (client: TerminalClient, paneId: string) => void;
   onOpenWorkbenchClient?: (client: TerminalClient) => void;
   onStartRename: (tabId: string) => void;
@@ -136,11 +140,14 @@ const LeafPaneView = ({
 }) => {
   const { t } = useTranslation();
   const {
+    windowId,
+    isWindowFocused = true,
     activePaneId,
     topRightPaneId,
     hasMultiplePanes,
     hasBackground = false,
     tabBarPosition = "top",
+    titlebarTabBarHost = null,
     singleServerMode = false,
     tabsById,
     clients,
@@ -173,6 +180,7 @@ const LeafPaneView = ({
     onServerMenuOpenChange,
     onWorkbenchMenuOpenChange,
     onCreateSingleServerTab,
+    onQuickNewTab,
     onOpenTerminalClient,
     onOpenWorkbenchClient,
     onStartRename,
@@ -261,12 +269,17 @@ const LeafPaneView = ({
       : null;
 
   const isRightTabBar = tabBarPosition === "right";
+  const portalToTitlebar =
+    !hasMultiplePanes && !isRightTabBar && Boolean(titlebarTabBarHost);
   const tabBarElement = (
     <TerminalTabBar
+      windowId={windowId}
       paneId={leaf.id}
       position={tabBarPosition}
+      variant={portalToTitlebar ? "titlebar" : "default"}
       singleServerMode={singleServerMode}
       isFocusedPane={isFocusedPane}
+      isWindowFocused={isWindowFocused}
       hasMultiplePanes={hasMultiplePanes}
       hasBackground={hasBackground}
       isDraggingTab={isDragging && !isNoOpSelfDrop}
@@ -297,6 +310,9 @@ const LeafPaneView = ({
         onCreateSingleServerTab
           ? () => onCreateSingleServerTab(leaf.id)
           : undefined
+      }
+      onQuickNewTab={
+        onQuickNewTab ? () => onQuickNewTab(leaf.id) : undefined
       }
       onOpenTerminalClient={
         onOpenTerminalClient
@@ -351,9 +367,12 @@ const LeafPaneView = ({
           : ""
       }`}
     >
-      {!isRightTabBar && tabBarElement}
+      {portalToTitlebar && titlebarTabBarHost
+        ? createPortal(tabBarElement, titlebarTabBarHost)
+        : !isRightTabBar && tabBarElement}
 
       <div
+        data-window-id={windowId}
         data-pane-body={leaf.id}
         className={`km-terminal-pane-body relative flex min-h-0 min-w-0 flex-1 overflow-hidden transition-colors duration-150 ${
           hasBackground
@@ -363,7 +382,7 @@ const LeafPaneView = ({
             : "bg-[#000000]"
         }`}
       >
-        {isFocusedPane && (
+        {isFocusedPane && isWindowFocused && (
           <TerminalSearchBar
             open={searchOpen}
             searchTerm={searchTerm}
@@ -397,7 +416,10 @@ const LeafPaneView = ({
                 className="km-terminal-empty-state flex h-full w-full flex-col items-center justify-center gap-3"
               >
                 {clientsLoading ? (
-                  <Loading compact />
+                  <span className="inline-flex items-center gap-2 text-xs text-neutral-400">
+                    <Loader2 size={14} className="animate-spin text-[#55a7e0]" />
+                    <span>{t("loading", "Loading...")}</span>
+                  </span>
                 ) : (
                   <strong className="text-neutral-400">
                     {t("terminal.tabs.empty_title")}
@@ -460,7 +482,10 @@ const LeafPaneView = ({
                 transition={MOTION_SPRING.soft}
                 className="km-terminal-loading-state absolute inset-0 z-[3] flex flex-col items-center justify-center gap-2.5 text-sm text-neutral-400"
               >
-                <Loading compact />
+                <span className="inline-flex items-center gap-2 text-xs text-neutral-400">
+                  <Loader2 size={14} className="animate-spin text-[#55a7e0]" />
+                  <span>{t("loading", "Loading...")}</span>
+                </span>
               </motion.div>
             )}
           </AnimatePresence>
@@ -607,10 +632,25 @@ export const TerminalPaneTree = (props: TerminalPaneTreeProps) => {
   return <SplitNodeView splitNode={props.node} props={props} />;
 };
 
+let parkingHost: HTMLDivElement | null = null;
+const getSessionParkingHost = () => {
+  if (typeof document === "undefined") return null;
+  if (!parkingHost || !parkingHost.isConnected) {
+    parkingHost = document.createElement("div");
+    parkingHost.setAttribute("data-km-session-parking", "true");
+    parkingHost.setAttribute("aria-hidden", "true");
+    parkingHost.style.cssText =
+      "position:fixed;left:-99999px;top:-99999px;width:640px;height:400px;visibility:hidden;pointer-events:none;overflow:hidden;opacity:0;z-index:-1;";
+    document.body.appendChild(parkingHost);
+  }
+  return parkingHost;
+};
+
 /**
  * Keeps a TerminalSession mounted once in a persistent host element and moves
- * that host element into whichever pane viewport currently owns the tab,
- * so splitting, merging, or moving tabs across panes never resets xterm/WebSocket.
+ * that host element into whichever pane viewport currently owns the tab (or a
+ * hidden parking container while minimized/migrating), so splitting, merging,
+ * minimizing, detaching, or moving tabs across windows never resets xterm/WebSocket.
  */
 export const PersistentSessionPortal = ({
   targetViewport,
@@ -650,21 +690,20 @@ export const PersistentSessionPortal = ({
   }, [portalHost]);
 
   useEffect(() => {
-    if (!targetViewport) {
+    const destination = targetViewport ?? getSessionParkingHost();
+    if (!destination) return;
+    if (portalHost.parentNode !== destination) {
+      destination.appendChild(portalHost);
+    }
+  }, [portalHost, targetViewport]);
+
+  useEffect(() => {
+    return () => {
       if (portalHost.parentNode) {
         portalHost.parentNode.removeChild(portalHost);
       }
-      return;
-    }
-    if (portalHost.parentNode !== targetViewport) {
-      targetViewport.appendChild(portalHost);
-    }
-    return () => {
-      if (portalHost.parentNode === targetViewport) {
-        targetViewport.removeChild(portalHost);
-      }
     };
-  }, [portalHost, targetViewport]);
+  }, [portalHost]);
 
   return createPortal(children, portalHost);
 };
